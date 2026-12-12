@@ -41,8 +41,8 @@ jobs:
           fetch_cli cli-linux-x64-gnu 'Riq+64bPGAFoLjgnqcslFIb0Rijnm5oCjLCX6xZETWClNPMADmHflCyNwLO7XO3s97Uv6ZX2yTnpwULAyII08A=='
       - name: Sign installer and manifest
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.RELEASE_SIGNING_PASSWORD }}
         run: |
           set -euo pipefail
           sign() { node node_modules/@tauri-apps/cli/tauri.js signer sign --app-version "$VERSION" "$1" >/dev/null; }
