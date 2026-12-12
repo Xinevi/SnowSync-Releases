@@ -1,0 +1,59 @@
+name: Sign Snow Sync draft
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        required: true
+        type: string
+      sha256:
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  sign:
+    if: github.actor == github.repository_owner && github.ref == 'refs/heads/main'
+    environment: signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+      DIGEST: ${{ inputs.sha256 }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify draft and fetch pinned signer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          gh release view "v$VERSION" --json isDraft,body > draft.json
+          jq -e .isDraft draft.json
+          gh release download "v$VERSION" -p SnowSync-Setup.exe
+          echo "$DIGEST  SnowSync-Setup.exe" | sha256sum -c -
+          fetch_cli() {
+            curl -fsS "https://registry.npmjs.org/@tauri-apps/$1/-/$1-2.13.0.tgz" -o cli.tgz
+            test "$(openssl dgst -sha512 -binary cli.tgz | openssl base64 -A)" = "$2"
+            mkdir -p "node_modules/@tauri-apps/$1"
+            tar xzf cli.tgz --strip-components=1 -C "node_modules/@tauri-apps/$1"
+          }
+          fetch_cli cli 'NhPUU24BnPfofhfPlPCJFPHVG9sVq7B4V9zGCRXFEhXFeNnLtjwnHSDoiR3IXoJUumsKd/q6sNLsMr/rr88GBQ=='
+          fetch_cli cli-linux-x64-gnu 'Riq+64bPGAFoLjgnqcslFIb0Rijnm5oCjLCX6xZETWClNPMADmHflCyNwLO7XO3s97Uv6ZX2yTnpwULAyII08A=='
+      - name: Sign installer and manifest
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          sign() { node node_modules/@tauri-apps/cli/tauri.js signer sign --app-version "$VERSION" "$1" >/dev/null; }
+          sign SnowSync-Setup.exe
+          jq --arg v "$VERSION" --arg repo "$GH_REPO" --arg hash "$DIGEST" --arg sig "$(cat SnowSync-Setup.exe.sig)" \
+            '{version:$v,repository:$repo,file:"SnowSync-Setup.exe",sha256:$hash,signature:$sig,notes:.body}' draft.json > release.json
+          sign release.json
+      - name: Attach signatures to draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "v$VERSION" --json isDraft | jq -e .isDraft
+          gh release upload "v$VERSION" SnowSync-Setup.exe.sig release.json release.json.sig
+
